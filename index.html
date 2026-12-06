@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#026EB9">
+<meta name="apple-mobile-web-app-title" content="心電図トレーナー">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>心電図弱点トレーナー</title>
+<style>
+/* VOICE: clinical, quiet, made for one-handed study on the train
+   IDEA: a pocket ECG drill card — the strip is the hero, answer keys sit under the thumb
+   PICTURE: the ECG question image itself, full width
+   COLOUR and TYPE: hospital blue #026EB9 on white / deep navy at night; ok green, ng red; system Japanese sans
+   LAYOUT: top bar, scrolling card, fixed bottom answer pad with safe-area padding */
+:root{color-scheme:light dark;--bg:light-dark(#f3f6fa,#0c1320);--card:light-dark(#fff,#152033);--ink:light-dark(#18222f,#e6edf6);--sub:light-dark(#5d6b7c,#9aa9bd);--line:light-dark(#dbe2ea,#26354c);--main:#026EB9;--mainS:light-dark(#e5f0f9,#14304d);--ok:#1b8a4b;--ng:#c8312b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hiragino Sans","Meiryo UI","Meiryo",system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+.hidden{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{position:sticky;top:0;z-index:5;background:var(--main);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;display:flex;align-items:center;gap:10px}
+.top h1{font-size:17px;margin:0;font-weight:700;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top button{background:transparent;border:1px solid rgba(255,255,255,.55);color:#fff;border-radius:8px;padding:6px 10px;font-size:14px;min-height:36px}
+.wrap{padding:14px 14px calc(env(safe-area-inset-bottom) + 24px);max-width:760px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+h2{font-size:17px;margin:0 0 10px}
+.muted{color:var(--sub);font-size:14px}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;border-radius:12px;border:0;background:var(--main);color:#fff;font-weight:700;font-size:17px;cursor:pointer}
+.btn.sec{background:transparent;color:var(--main);border:1.5px solid var(--main)}
+.btn.warn{background:transparent;color:var(--ng);border:1.5px solid var(--ng)}
+.btn:disabled{opacity:.45}
+.btns{display:grid;gap:10px}
+.grp{margin-bottom:14px}.grp>div:first-child{font-size:13px;color:var(--sub);margin-bottom:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:20px;padding:8px 14px;font-size:14px;min-height:40px}
+.chip.on{background:var(--main);border-color:var(--main);color:#fff}
+.meter{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:10px 0}
+.meter i{display:block;height:100%;width:0;background:var(--main);transition:width .2s}
+</style>
+
+<header class="top"><h1 id="ttl">心電図弱点トレーナー</h1><button id="bSet" class="hidden">設定</button><button id="bStat" class="hidden">成績</button></header>
+
+<main class="wrap">
+
+<section id="vLoad" class="card">
+  <h2>はじめに：問題データの取り込み</h2>
+  <p class="muted" style="margin-top:0">問題画像は「ecg_pack.bin」というデータパックに入っています。最初に1回だけ取り込むと、このiPhoneの中に保存されて、次からは電波がなくても開いた瞬間に使えます。</p>
+  <ol class="muted" style="padding-left:20px;margin:0 0 14px">
+    <li>下のボタンを押して「ブラウズ」を開く</li>
+    <li>OneDrive › 02_ちむ関係 › 勉強 › 心電図検定 › 心電図弱点トレーナー の <b>ecg_pack.bin</b> を選ぶ</li>
+  </ol>
+  <p class="muted" style="margin:0 0 12px">反応しないときは、同じフォルダの「分割版」にある <b>ecg_pack_part1〜4.bin</b> の4つをまとめて選んでください（選択画面右上の「選択」から複数選べます）。OneDriveのファイルは先にダウンロードが始まるので、数十秒かかることがあります。</p>
+  <label class="btn" for="fPack" style="position:relative">データパックを選ぶ</label>
+  <input type="file" id="fPack" multiple style="position:absolute;width:1px;height:1px;opacity:0">
+  <div class="meter"><i id="mtr"></i></div>
+  <div class="muted" id="loadMsg">まだ取り込まれていません</div>
+  <div class="muted" id="diag" style="font-size:12px;margin-top:8px;white-space:pre-wrap"></div>
+</section>
+
+<style>
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.sum div{background:var(--mainS);border-radius:10px;padding:8px 10px}
+.sum b{display:block;font-size:22px;line-height:1.2;color:var(--main)}
+.sum span{font-size:12px;color:var(--sub)}
+</style>
+<section id="vSet" class="hidden">
+  <div class="sum" id="sumTop"></div>
+  <div class="card">
+    <div class="grp"><div>問題集</div><div class="chips" id="cBook"></div></div>
+    <div class="grp"><div>分野（複数選べます）</div><div class="chips" id="cCat"></div></div>
+    <div class="grp"><div>出題方法</div><div class="chips" id="cMode"></div></div>
+    <div class="grp"><div>問題数</div><div class="chips" id="cCnt"></div></div>
+    <button class="btn" id="bStart">出題スタート</button>
+    <div class="muted" id="poolInfo" style="text-align:center;margin-top:8px"></div>
+  </div>
+  <p class="muted">「弱点優先」は、Excelに記録していた過去の回答とこのiPhoneでの正誤から苦手度を計算し、苦手な問題ほど出やすくします。</p>
+</section>
+
+<style>
+.qh{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px}
+.qh b{font-size:15px;margin-right:auto}
+.tag{font-size:12px;background:var(--mainS);color:var(--main);border-radius:6px;padding:2px 8px}
+.tag.w{background:light-dark(#fdeceb,#3a1d1d);color:var(--ng)}
+.prog{font-size:13px;color:var(--sub);margin-bottom:6px;display:flex;justify-content:space-between}
+.img{width:100%;display:block;border-radius:8px;border:1px solid var(--line);background:#fff}
+.hint{font-size:12px;color:var(--sub);text-align:center;margin-top:4px}
+.pad{position:sticky;bottom:0;z-index:4;background:var(--bg);border-top:1px solid var(--line);margin:0 -14px;padding:10px 14px calc(env(safe-area-inset-bottom) + 10px)}
+.keys{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.k{aspect-ratio:1/1;max-height:60px;border-radius:50%;border:2px solid var(--main);background:var(--card);color:var(--main);font-size:24px;font-weight:700;justify-self:center;width:100%;max-width:60px}
+.k.on{background:var(--main);color:#fff}
+.row2{display:grid;grid-template-columns:1fr 2fr;gap:10px}
+.verdict{font-size:28px;font-weight:800;margin:0 0 6px}
+.ok{color:var(--ok)}.ng{color:var(--ng)}
+.kv{display:grid;grid-template-columns:92px minmax(0,1fr);gap:4px 10px;font-size:15px;margin-bottom:10px}
+.kv dt{color:var(--sub)}.kv dd{margin:0}
+.note{background:light-dark(#fff7df,#2f2a17);border:1px solid light-dark(#f0da92,#5a4d1f);border-radius:8px;padding:8px 10px;font-size:14px;margin:8px 0}
+</style>
+<section id="vQuiz" class="hidden">
+  <div class="prog"><span id="qProg"></span><span id="qScore"></span></div>
+  <div class="card" style="padding:12px">
+    <div class="qh"><b id="qLabel"></b><span id="qTags"></span></div>
+    <img id="qImg" class="img" alt="問題の心電図">
+    <div class="hint">画像をタップすると拡大できます</div>
+  </div>
+  <div id="res" class="card hidden"></div>
+  <div class="pad" id="pad">
+    <div class="keys" id="keys"></div>
+    <div class="row2"><button class="btn sec" id="bSkip">答えを見る</button><button class="btn" id="bJudge" disabled>判定</button></div>
+  </div>
+  <div class="pad hidden" id="padNext">
+    <div class="row2"><button class="btn sec" id="bQuit">終了</button><button class="btn" id="bNext">次の問題へ</button></div>
+  </div>
+</section>
+
+<section id="vSum" class="hidden"><div class="card" id="sumBody"></div></section>
+
+<style>
+table{border-collapse:collapse;width:100%;font-size:14px}
+td,th{padding:7px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-weight:400;color:var(--sub);font-size:12px}
+td.n{text-align:right;white-space:nowrap}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:4px}.bar i{display:block;height:100%;background:var(--main)}
+textarea{width:100%;min-height:90px;font-size:16px;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--card)}
+</style>
+<section id="vStat" class="hidden">
+  <div class="card"><h2>分野別の成績（このiPhone）</h2><div id="catT"></div></div>
+  <div class="card"><h2>苦手度の高い問題</h2><div id="weakT"></div></div>
+  <div class="card">
+    <h2>履歴のバックアップ・引き継ぎ</h2>
+    <p class="muted" style="margin-top:0">履歴はこのiPhoneのブラウザ内にだけ保存されます。念のため時々「コピー」して、メモアプリなどに貼っておくと安心です。PC版で書き出した履歴ファイルも読み込めます（新しい方の記録で統合）。</p>
+    <div class="btns">
+      <button class="btn sec" id="bCopy">履歴をコピー</button>
+      <label class="btn sec" for="fHist">履歴ファイルを読み込む</label><input type="file" id="fHist" accept=".json,application/json,text/plain" class="hidden">
+      <details><summary class="muted">コピーした履歴を貼り付けて読み込む</summary><textarea id="taHist" placeholder="ここに貼り付け"></textarea><button class="btn sec" id="bPaste" style="margin-top:8px">貼り付けた履歴を読み込む</button></details>
+      <div class="muted" id="histMsg"></div>
+      <hr style="border:0;border-top:1px solid var(--line);width:100%">
+      <label class="btn sec" for="fPack2">データパックを入れ直す</label><input type="file" id="fPack2" multiple style="position:absolute;width:1px;height:1px;opacity:0">
+      <button class="btn warn" id="bReset">このiPhoneの解答履歴を消去</button>
+    </div>
+  </div>
+</section>
+</main>
+
+<style>
+.zoom{position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column}
+.zbar{display:flex;gap:8px;padding:calc(env(safe-area-inset-top) + 8px) 10px 8px;background:#111}
+.zbar button{flex:1;min-height:44px;border-radius:10px;border:1px solid #555;background:#222;color:#fff;font-size:15px}
+.zbar button.on{background:var(--main);border-color:var(--main)}
+.zarea{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y pinch-zoom}
+.zarea img{display:block;background:#fff}
+.dlg{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.45);display:flex;align-items:flex-end}
+.dlg>div{background:var(--card);width:100%;border-radius:16px 16px 0 0;padding:18px 16px calc(env(safe-area-inset-bottom) + 16px)}
+</style>
+<div class="zoom hidden" id="zoom">
+  <div class="zbar"><button data-z="1">全体</button><button data-z="2">2倍</button><button data-z="3">3倍</button><button id="zClose">閉じる</button></div>
+  <div class="zarea" id="zArea"><img id="zImg" alt="拡大画像"></div>
+</div>
+<div class="dlg hidden" id="dlg"><div><p id="dlgMsg" style="margin-top:0"></p><div class="row2"><button class="btn sec" id="dlgNo">やめる</button><button class="btn warn" id="dlgYes">消去する</button></div></div></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const HKEY="ecgWeakTrainer.v1", SKEY="ecgWeakTrainer.settings";
+let Q=[], FILES={}, BUF=null, H={};
+const urlCache={};
+
+// ---------- IndexedDB ----------
+function db(){return new Promise((ok,ng)=>{if(!window.indexedDB)return ng(new Error("IndexedDBが使えません"));setTimeout(()=>ng(new Error("IndexedDB応答なし")),8000);const r=indexedDB.open("ecgTrainer",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>ok(r.result);r.onerror=()=>ng(r.error);});}
+async function put(k,v){const d=await db();return new Promise((ok,ng)=>{const t=d.transaction("kv","readwrite");t.objectStore("kv").put(v,k);t.oncomplete=ok;t.onerror=()=>ng(t.error);});}
+async function get(k){const d=await db();return new Promise((ok,ng)=>{const r=d.transaction("kv").objectStore("kv").get(k);r.onsuccess=()=>ok(r.result);r.onerror=()=>ng(r.error);});}
+function saveH(){try{localStorage.setItem(HKEY,JSON.stringify(H));}catch(e){} put("hist",H).catch(()=>{});}
+async function loadH(){let a={},b={};try{a=JSON.parse(localStorage.getItem(HKEY)||"{}");}catch(e){} try{b=(await get("hist"))||{};}catch(e){} H=merge(a,b);}
+function merge(a,b){const o={...a};for(const k in b){if(!o[k]||(b[k].t||0)>(o[k].t||0))o[k]=b[k];}return o;}
+
+// ---------- pack ----------
+function parsePack(buf){
+  const u8=new Uint8Array(buf);
+  if(new TextDecoder().decode(u8.slice(0,8))!=="ECGPACK1") throw new Error("ecg_pack.bin ではないファイルです");
+  const n=new DataView(buf).getUint32(8,true);
+  const head=JSON.parse(new TextDecoder().decode(u8.slice(12,12+n)));
+  const base=12+n; Q=head.items; FILES={};
+  for(const k in head.files){FILES[k]=[base+head.files[k][0],head.files[k][1]];}
+  BUF=buf;
+}
+function src(name){
+  if(urlCache[name]) return urlCache[name];
+  const f=FILES[name]; if(!f) return "";
+  return urlCache[name]=URL.createObjectURL(new Blob([new Uint8Array(BUF,f[0],f[1])],{type:"image/jpeg"}));
+}
+function diag(t){const d=$("diag");d.textContent=(d.textContent?d.textContent+"\n":"")+new Date().toLocaleTimeString()+" "+t;}
+async function readAll(files,onProg){
+  const total=files.reduce((a,f)=>a+f.size,0), out=new Uint8Array(total); let pos=0;
+  const CH=4*1024*1024;
+  for(const f of files){
+    for(let o=0;o<f.size;o+=CH){
+      const part=f.slice(o,Math.min(f.size,o+CH));
+      const ab=part.arrayBuffer?await part.arrayBuffer():await new Promise((ok,ng)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>ng(r.error||new Error("FileReader error"));r.readAsArrayBuffer(part);});
+      out.set(new Uint8Array(ab),pos); pos+=ab.byteLength; onProg(pos,total);
+    }
+  }
+  return out.buffer;
+}
+let busy=false;
+async function importPack(input){
+  const files=[...(input.files||[])].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+  if(!files.length||busy) return; busy=true;
+  show("vLoad"); $("mtr").style.width="2%";
+  diag("選択: "+files.map(f=>`${f.name} (${(f.size/1e6).toFixed(1)}MB)`).join(", "));
+  $("loadMsg").textContent="読み込み中…";
+  try{
+    const buf=await readAll(files,(p,t)=>{$("mtr").style.width=(p/t*80)+"%";$("loadMsg").textContent=`読み込み中… ${Math.round(p/1e6)} / ${Math.round(t/1e6)} MB`;});
+    diag("読み込み完了 "+(buf.byteLength/1e6).toFixed(1)+"MB");
+    parsePack(buf); diag("問題 "+Q.length+" 問を確認");
+    $("loadMsg").textContent="iPhoneに保存中…";
+    try{ if(navigator.storage&&navigator.storage.persist) diag("永続保存: "+(await navigator.storage.persist())); }catch(e){}
+    try{ await put("pack",buf); diag("端末に保存しました"); }
+    catch(e){ diag("端末への保存に失敗: "+(e&&e.message||e)+"（今回は保存せずに使います）"); }
+    $("mtr").style.width="100%";
+    Object.keys(urlCache).forEach(k=>{URL.revokeObjectURL(urlCache[k]);delete urlCache[k];});
+    ready();
+  }catch(e){$("mtr").style.width="0";$("loadMsg").textContent="取り込めませんでした："+(e&&e.message||e);diag("エラー: "+(e&&e.stack||e));}
+  finally{busy=false;input.value="";}
+}
+let waitPick=null;
+function armPick(input){
+  diag("ファイル選択画面を開きました");
+  clearInterval(waitPick); let n=0;
+  waitPick=setInterval(()=>{ if(input.files&&input.files.length){clearInterval(waitPick);importPack(input);} if(++n>600)clearInterval(waitPick); },500);
+}
+for(const id of ["fPack","fPack2"]){const el=$(id);
+  el.addEventListener("change",()=>{clearInterval(waitPick);diag("選択イベント受信");importPack(el);});
+  el.addEventListener("input",()=>{clearInterval(waitPick);importPack(el);});
+  el.addEventListener("click",()=>armPick(el));
+  document.querySelector(`label[for=${id}]`).addEventListener("click",()=>armPick(el));}
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});}
+window.addEventListener("error",e=>diag("JSエラー: "+e.message));
+window.addEventListener("unhandledrejection",e=>diag("JSエラー: "+(e.reason&&e.reason.message||e.reason)));
+
+// ---------- scoring ----------
+const circ=s=>(s||"").split(",").filter(Boolean).map(n=>"①②③④⑤"[n-1]||n).join(" ");
+const pastWrong=q=>q.past.filter(p=>p!==q.ans).length;
+function score(q){
+  const h=H[q.id]||{r:[]}; let s=1+pastWrong(q)*2.5;
+  if(q.past.length&&q.past[q.past.length-1]!==q.ans) s+=1.5;
+  h.r.forEach((x,i)=>{const w=.6+.4*(i+1)/h.r.length;s+=x?-2*w:3*w;});
+  if(h.r.length&&!h.r[h.r.length-1]) s+=2;
+  return Math.max(.3,s);
+}
+const weakLabel=q=>{const s=score(q);return s>=6?"苦手":s>=3?"要注意":"";};
+const catName=c=>c.replace("gradeup ","grade up ");
+
+// ---------- settings ----------
+let S={book:"both",cats:[],mode:"weak",count:20};
+try{Object.assign(S,JSON.parse(localStorage.getItem(SKEY)||"{}"));}catch(e){}
+const saveS=()=>{try{localStorage.setItem(SKEY,JSON.stringify(S));}catch(e){}};
+const BOOKS=[["both","両方"],["boost","7日間ブースト"],["grade","grade up"]];
+const MODES=[["weak","弱点優先"],["wrong","間違えた問題だけ"],["new","未解答"],["random","ランダム"],["order","番号順"]];
+const CNTS=[[10,"10問"],[20,"20問"],[30,"30問"],[0,"全部"]];
+function chips(el,arr,isOn,click){
+  el.innerHTML=arr.map(([v,t])=>`<button class="chip${isOn(v)?" on":""}" data-v="${esc(v)}">${esc(t)}</button>`).join("");
+  el.querySelectorAll("button").forEach(b=>b.onclick=()=>{click(b.dataset.v);saveS();renderSet();});
+}
+const inBook=q=>S.book==="both"||q.book===S.book;
+function pool(){
+  let p=Q.filter(q=>inBook(q)&&(!S.cats.length||S.cats.includes(q.cat)));
+  if(S.mode==="wrong") p=p.filter(q=>{const h=H[q.id];return h&&h.r.length?!h.r[h.r.length-1]:pastWrong(q)>0;});
+  if(S.mode==="new") p=p.filter(q=>!(H[q.id]&&H[q.id].r.length));
+  return p;
+}
+function renderSet(){
+  const cats=[...new Set(Q.filter(inBook).map(q=>q.cat))].sort();
+  S.cats=S.cats.filter(c=>cats.includes(c));
+  chips($("cBook"),BOOKS,v=>S.book===v,v=>{S.book=v;S.cats=[];});
+  chips($("cCat"),[["__all","すべて"]].concat(cats.map(c=>[c,catName(c)])),v=>v==="__all"?!S.cats.length:S.cats.includes(v),
+    v=>{if(v==="__all")S.cats=[];else S.cats=S.cats.includes(v)?S.cats.filter(x=>x!==v):S.cats.concat(v);});
+  chips($("cMode"),MODES,v=>S.mode===v,v=>S.mode=v);
+  chips($("cCnt"),CNTS,v=>String(S.count)===String(v),v=>S.count=+v);
+  const n=pool().length; $("poolInfo").textContent=`対象 ${n} 問`; $("bStart").disabled=!n;
+  const done=Q.filter(q=>H[q.id]&&H[q.id].r.length), last=done.filter(q=>H[q.id].r.at(-1)).length;
+  const weak=Q.filter(q=>score(q)>=6).length;
+  $("sumTop").innerHTML=`<div><b>${done.length}</b><span>解いた問題 / ${Q.length}</span></div><div><b>${done.length?Math.round(last/done.length*100):0}%</b><span>直近の正答率</span></div><div><b>${weak}</b><span>苦手な問題</span></div>`;
+}
+
+// ---------- quiz ----------
+let deck=[],idx=0,log=[],sel=new Set(),answered=false;
+function pickWeighted(arr,n){const a=arr.map(q=>({q,w:score(q)})),o=[];while(o.length<n&&a.length){let t=a.reduce((s,x)=>s+x.w,0),r=Math.random()*t,i=0;for(;i<a.length-1;i++){r-=a[i].w;if(r<=0)break;}o.push(a.splice(i,1)[0].q);}return o;}
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+function start(){
+  const p=pool(),n=S.count||p.length;
+  deck=S.mode==="weak"?pickWeighted(p,n):S.mode==="order"?p.slice(0,n):shuffle(p.slice()).slice(0,n);
+  idx=0;log=[];show("vQuiz");renderQ();
+}
+$("keys").innerHTML=[1,2,3,4,5].map(i=>`<button class="k" data-v="${i}">${"①②③④⑤"[i-1]}</button>`).join("");
+$("keys").querySelectorAll(".k").forEach(b=>b.onclick=()=>{if(answered)return;const v=b.dataset.v;sel.has(v)?sel.delete(v):sel.add(v);paintKeys();});
+function paintKeys(){$("keys").querySelectorAll(".k").forEach(b=>b.classList.toggle("on",sel.has(b.dataset.v)));$("bJudge").disabled=!sel.size;}
+function renderQ(){
+  const q=deck[idx];answered=false;sel=new Set();paintKeys();
+  $("qProg").textContent=`${idx+1} / ${deck.length}`;
+  $("qScore").textContent=`正解 ${log.filter(x=>x.ok).length}`;
+  $("qLabel").textContent=q.label;
+  const w=weakLabel(q);
+  $("qTags").innerHTML=`<span class="tag">${esc(catName(q.cat))}</span>`+(q.lv?` <span class="tag">${esc(q.lv)}</span>`:"")+(w?` <span class="tag w">${w}</span>`:"");
+  $("qImg").src=src(q.q);
+  $("res").classList.add("hidden");$("pad").classList.remove("hidden");$("padNext").classList.add("hidden");
+  window.scrollTo(0,0);
+}
+function judge(skip){
+  if(answered)return;answered=true;
+  const q=deck[idx],your=skip?"":[...sel].sort().join(","),ok=your===q.ans;
+  const h=H[q.id]=H[q.id]||{r:[],a:[]};
+  h.r=(h.r||[]).concat(ok).slice(-10);h.a=(h.a||[]).concat(your).slice(-10);h.t=Date.now();saveH();
+  log.push({q,ok,your});
+  const past=q.past.map((p,i)=>`${i+1}回目 ${circ(p)} ${p===q.ans?"○":"×"}`).join("／");
+  const isPage=q.a.length&&q.a[0].includes("page");
+  $("res").innerHTML=`<p class="verdict ${ok?"ok":"ng"}">${ok?"○ 正解":"× 不正解"}</p>
+   <dl class="kv"><dt>正解</dt><dd><b style="font-size:20px">${circ(q.ans)}</b></dd>
+   <dt>あなた</dt><dd>${your?circ(your):"（答えを見た）"}</dd>
+   ${past?`<dt>Excel記録</dt><dd>${esc(past)}</dd>`:""}
+   <dt>このiPhone</dt><dd>${h.r.map(x=>x?"○":"×").join(" ")}</dd>
+   <dt>PDFページ</dt><dd>p.${esc(q.page)}${q.ref?`（講義編 ${esc(q.ref)}）`:""}</dd></dl>
+   ${q.comment?`<div class="note">📝 ${esc(q.comment)}</div>`:""}
+   <div class="muted">解説${isPage?`（ページ内の ${esc(q.book==="grade"?"問題"+q.no:q.no)} を見てください）`:""}</div>
+   ${q.a.map(a=>`<img class="img" style="margin-top:8px" src="${src(a)}" alt="解説">`).join("")}`;
+  $("res").classList.remove("hidden");
+  $("res").querySelectorAll("img").forEach(im=>im.onclick=()=>zoom(im.src));
+  $("pad").classList.add("hidden");$("padNext").classList.remove("hidden");
+  $("bNext").textContent=idx+1<deck.length?"次の問題へ":"結果を見る";
+  $("res").scrollIntoView({behavior:"smooth",block:"start"});
+}
+function finish(){
+  const n=log.length,c=log.filter(x=>x.ok).length,wrong=log.filter(x=>!x.ok);
+  $("sumBody").innerHTML=`<h2>結果</h2><p class="verdict ${n&&c/n>=.7?"ok":"ng"}">${c} / ${n} 問正解</p>
+   ${wrong.length?`<table><tr><th>間違えた問題</th><th>あなた</th><th>正解</th></tr>${wrong.map(x=>`<tr><td>${esc(x.q.label)}<div class="muted" style="font-size:12px">${esc(catName(x.q.cat))}</div></td><td class="n">${x.your?circ(x.your):"—"}</td><td class="n">${circ(x.q.ans)}</td></tr>`).join("")}</table>`:"<p>全問正解です。</p>"}
+   <div class="btns" style="margin-top:14px">${wrong.length?`<button class="btn" id="bRetry">間違えた問題をもう一度</button>`:""}<button class="btn sec" id="bBack">出題設定に戻る</button></div>`;
+  if(wrong.length) $("bRetry").onclick=()=>{deck=shuffle(wrong.map(x=>x.q));idx=0;log=[];show("vQuiz");renderQ();};
+  $("bBack").onclick=()=>show("vSet");
+  show("vSum");
+}
+$("bStart").onclick=start;
+$("bJudge").onclick=()=>judge(false);
+$("bSkip").onclick=()=>judge(true);
+$("bNext").onclick=()=>{if(idx+1<deck.length){idx++;renderQ();}else finish();};
+$("bQuit").onclick=finish;
+$("qImg").onclick=()=>zoom($("qImg").src);
+
+// ---------- zoom ----------
+let zf=1;
+function zoom(s){$("zImg").src=s;$("zoom").classList.remove("hidden");setZ(2);}
+function setZ(f){zf=f;$("zImg").style.width=(f*100)+"%";document.querySelectorAll(".zbar [data-z]").forEach(b=>b.classList.toggle("on",+b.dataset.z===f));}
+document.querySelectorAll(".zbar [data-z]").forEach(b=>b.onclick=()=>setZ(+b.dataset.z));
+$("zClose").onclick=()=>$("zoom").classList.add("hidden");
+
+// ---------- stats ----------
+function renderStat(){
+  const cats={};
+  Q.forEach(q=>{const c=cats[q.cat]=cats[q.cat]||{n:0,d:0,ok:0,t:0};c.n++;const h=H[q.id];if(h&&h.r.length){c.d++;c.t+=h.r.length;c.ok+=h.r.filter(Boolean).length;}});
+  $("catT").innerHTML=`<table><tr><th>分野</th><th>解いた</th><th>正答率</th></tr>${Object.keys(cats).sort().map(k=>{const c=cats[k],p=c.t?Math.round(c.ok/c.t*100):null;
+    return `<tr><td>${esc(catName(k))}<div class="bar"><i style="width:${p||0}%"></i></div></td><td class="n">${c.d}/${c.n}</td><td class="n">${p===null?"—":p+"%"}</td></tr>`;}).join("")}</table>`;
+  const top=Q.slice().sort((a,b)=>score(b)-score(a)).slice(0,20);
+  $("weakT").innerHTML=`<table><tr><th>問題</th><th>Excel×</th><th>iPhone</th></tr>${top.map(q=>{const h=H[q.id];return `<tr><td>${esc(q.label)}<div class="muted" style="font-size:12px">${esc(catName(q.cat))}</div></td><td class="n">${pastWrong(q)}/${q.past.length}</td><td class="n">${h?h.r.map(x=>x?"○":"×").join(""):"—"}</td></tr>`;}).join("")}</table>`;
+}
+$("bCopy").onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(H));$("histMsg").textContent=`${Object.keys(H).length}問分の履歴をコピーしました`;}catch(e){$("taHist").value=JSON.stringify(H);$("taHist").closest("details").open=true;$("histMsg").textContent="自動コピーできなかったので、下の欄の文字を全選択してコピーしてください";}};
+function importHist(text){try{const d=JSON.parse(text);H=merge(H,d);saveH();renderStat();$("histMsg").textContent="履歴を読み込みました";}catch(e){$("histMsg").textContent="履歴として読み込めませんでした";}}
+$("fHist").addEventListener("change",async e=>{const f=e.target.files[0];if(f)importHist(await f.text());e.target.value="";});
+$("bPaste").onclick=()=>importHist($("taHist").value);
+$("bReset").onclick=()=>{$("dlgMsg").textContent="このiPhoneでの解答履歴を消去します。Excelの記録とデータパックは残ります。";$("dlg").classList.remove("hidden");};
+$("dlgNo").onclick=()=>$("dlg").classList.add("hidden");
+$("dlgYes").onclick=()=>{H={};saveH();$("dlg").classList.add("hidden");renderStat();$("histMsg").textContent="消去しました";};
+
+// ---------- views ----------
+function show(v){
+  ["vLoad","vSet","vQuiz","vSum","vStat"].forEach(x=>$(x).classList.toggle("hidden",x!==v));
+  const has=!!Q.length;$("bSet").classList.toggle("hidden",!has||v==="vSet");$("bStat").classList.toggle("hidden",!has||v==="vStat");
+  if(v==="vSet")renderSet();if(v==="vStat")renderStat();
+  window.scrollTo(0,0);
+}
+$("bSet").onclick=()=>{if(!$("vQuiz").classList.contains("hidden")&&log.length)finish();else show("vSet");};
+$("bStat").onclick=()=>show("vStat");
+function ready(){show("vSet");}
+
+(async()=>{
+  await loadH();
+  try{const buf=await get("pack");if(buf){$("loadMsg").textContent="保存済みのデータを開いています…";parsePack(buf);ready();return;}}catch(e){$("loadMsg").textContent="保存データを開けませんでした。もう一度データパックを選んでください。";}
+  show("vLoad");
+})();
+}
+</script>
+</body>
+</html>
